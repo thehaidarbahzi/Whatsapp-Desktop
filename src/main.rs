@@ -1,5 +1,3 @@
-mod whatsapp;
-
 use std::thread;
 
 use iced::{
@@ -11,7 +9,7 @@ use iced::{
 
 use iced::widget::qr_code::Data;
 
-use whatsapp::runtime::{BackendEvent, run_whatsapp_backend};
+use whatsapp_native_desktop_again::whatsapp::runtime::{BackendEvent, run_whatsapp_backend};
 
 pub fn main() -> iced::Result {
     iced::application("WhatsApp Native", update, view)
