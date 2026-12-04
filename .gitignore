@@ -1,1 +1,5 @@
 /target
+whatsapp.db
+whatsapp.db-shm
+whatsapp.db-wal
+WHATSAPP_RUST_GUIDE.md

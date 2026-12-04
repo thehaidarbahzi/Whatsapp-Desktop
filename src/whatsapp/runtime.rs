@@ -1,6 +1,7 @@
 use std::{
     error::Error,
     fs,
+    io::Cursor,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -11,6 +12,8 @@ use std::{
 use iced::futures::channel::mpsc;
 use tokio::time::sleep;
 use whatsapp_rust::prelude::*;
+
+use crate::components::utils::{assets::load_asset, notification::new_message};
 
 #[derive(Debug)]
 pub enum BackendEvent {
@@ -66,6 +69,107 @@ pub async fn run_whatsapp_backend(
                         println!("WhatsApp logged out!");
                         logged_out.store(true, Ordering::SeqCst);
                         let _ = tx.unbounded_send(BackendEvent::LoggedOut);
+                    }
+                }
+            })
+            .on_message(|ctx| async move {
+                if ctx.info.source.is_from_me || ctx.info.is_offline {
+                    return;
+                }
+
+                let msg = ctx.message.get_base_message();
+
+                let msg_label = if msg.sticker_message.is_set() {
+                    "💟 Sticker".to_string()
+                } else if msg.image_message.is_set() {
+                    let caption = ctx.message.get_caption().unwrap_or("");
+
+                    if caption.is_empty() {
+                        "📷 Sent a photo".to_string()
+                    } else {
+                        format!("📷 {caption}")
+                    }
+                } else if msg.audio_message.is_set() {
+                    let audio_total = msg.audio_message.seconds.unwrap_or_default();
+                    let audio_minutes = audio_total / 60;
+                    let audio_seconds = audio_total % 60;
+
+                    format!("🎤 Voice message ({audio_minutes}:{audio_seconds:02})")
+                } else if msg.video_message.is_set() {
+                    let vid_total = msg.video_message.seconds.unwrap_or_default();
+                    let vid_minutes = vid_total / 60;
+                    let vid_seconds = vid_total % 60;
+
+                    let caption = ctx.message.get_caption().unwrap_or("");
+
+                    if caption.is_empty() {
+                        format!("🎥 Sent a video ({vid_minutes}:{vid_seconds:02})")
+                    } else {
+                        format!("🎥 {caption} ({vid_minutes}:{vid_seconds:02})")
+                    }
+                } else if msg.document_message.is_set() {
+                    let file_name = msg
+                        .document_message
+                        .file_name
+                        .as_deref()
+                        .unwrap_or_default();
+
+                    let caption = ctx.message.get_caption().unwrap_or("");
+
+                    if caption.is_empty() {
+                        format!("📄 {file_name}")
+                    } else {
+                        format!("📄 {caption}")
+                    }
+                } else {
+                    ctx.message
+                        .text_content()
+                        .unwrap_or("New message")
+                        .to_string()
+                };
+
+                let sender_name = if ctx.info.push_name.is_empty() {
+                    ctx.info.source.sender.to_string()
+                } else {
+                    ctx.info.push_name.to_string()
+                };
+
+                match new_message(&sender_name, &msg_label.to_string()) {
+                    Ok(_) => {
+                        let jingle = load_asset()
+                            .get("message_jingle.mp3")
+                            .expect("message_jingle.mp3 is included in src/assets");
+
+                        let sink_handle = rodio::DeviceSinkBuilder::open_default_sink()
+                            .expect("open default audio stream");
+
+                        let audio_data = Cursor::new(jingle.to_vec());
+                        let _player = rodio::play(&sink_handle.mixer(), audio_data)
+                            .expect("message_jingle.mp3 could not be decoded");
+
+                        // The sound plays in a separate audio thread,
+                        // so we need to keep the main thread alive while it's playing.
+                        std::thread::sleep(std::time::Duration::from_secs(1));
+                    }
+                    Err(_) => {}
+                }
+            })
+            .on_event(|event, _client| async move {
+                if let Event::UndecryptableMessage(event) = event.as_ref() {
+                    if event.unavailable_type
+                        == whatsapp_rust::types::events::UnavailableType::ViewOnce
+                    {
+                        let sender_name = if event.info.push_name.is_empty() {
+                            event.info.source.sender.to_string()
+                        } else {
+                            event.info.push_name.to_string()
+                        };
+
+                        if let Err(error) =
+                            new_message(&sender_name, &"① Sent a view-once media".to_string())
+                        {
+                            eprintln!("Gagal menampilkan notifikasi: {error}");
+                        }
                     }
                 }
             })
