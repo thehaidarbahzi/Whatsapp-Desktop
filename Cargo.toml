@@ -1,0 +1,10 @@
+[package]
+name = "whatsapp-native-desktop-again"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+iced = {version = "0.13.1", features = ["qr_code"]}
+qr_code = "2.0.0"
+tokio = {version = "1.54.1", features = ["macros", "rt-multi-thread", "signal"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c198e1a25ea405faa7a69a47bc727ea15484c", features = ["default", "whatsapp-rust-sqlite-storage", "sqlite-storage"] }
