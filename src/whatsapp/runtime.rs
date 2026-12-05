@@ -15,7 +15,7 @@ use whatsapp_rust::prelude::*;
 
 use crate::components::utils::{assets::load_asset, notification::new_message};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum BackendEvent {
     QrReceived(String),
     Connected,
