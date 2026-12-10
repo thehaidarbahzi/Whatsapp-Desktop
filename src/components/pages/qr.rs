@@ -18,6 +18,8 @@ impl QrPage {
                 self.qr = qr_code::Data::new(code.as_bytes()).ok();
                 self.status = "Scan this QR code with WhatsApp".into();
             }
+            BackendEvent::CodeReceived(_) => {}
+            BackendEvent::PairCodeFailed(_) => {}
             BackendEvent::Connected => {
                 self.qr = None;
                 self.status = "Connected to WhatsApp!".into();
@@ -39,7 +41,7 @@ impl QrPage {
             text("WhatsApp Desktop Native").size(28),
             text(&self.status),
             qr,
-            button("Use phone number instead").on_press(Message::ShowCodePage),
+            button("Log in with phone number").on_press(Message::ShowPhonePage),
         ]
         .spacing(20)
         .padding(20)

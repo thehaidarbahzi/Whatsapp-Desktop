@@ -11,3 +11,4 @@ whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "7e5c
 notify-rust = "4"
 rodio = "0.23.0"
 include_assets = "1.0.0"
+phonenumber = "0.3.10"

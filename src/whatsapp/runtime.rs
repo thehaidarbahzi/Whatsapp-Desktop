@@ -9,23 +9,32 @@ use std::{
     time::Duration,
 };
 
-use iced::futures::channel::mpsc;
+use iced::futures::{StreamExt, channel::mpsc};
 use tokio::time::sleep;
-use whatsapp_rust::prelude::*;
+use whatsapp_rust::{pair_code::PairCodeOptions, prelude::*};
 
 use crate::components::utils::{assets::load_asset, notification::new_message};
 
 #[derive(Debug, Clone)]
 pub enum BackendEvent {
     QrReceived(String),
+    CodeReceived(String),
+    PairCodeFailed(String),
     Connected,
     LoggedOut,
 }
 
+#[derive(Debug, Clone)]
+pub enum BackendCommand {
+    RequestPairCode { phone_number: String },
+}
+
 pub async fn run_whatsapp_backend(
     tx: mpsc::UnboundedSender<BackendEvent>,
+    command_rx: mpsc::UnboundedReceiver<BackendCommand>,
 ) -> Result<(), Box<dyn Error>> {
     let db_path = "whatsapp.db";
+    let command_rx = Arc::new(tokio::sync::Mutex::new(command_rx));
 
     loop {
         println!("Starting WhatsApp backend...");
@@ -176,9 +185,49 @@ pub async fn run_whatsapp_backend(
             .build()
             .await?;
 
+        // Handle pairing requests while this WhatsApp session stays alive.
+        let client = bot.client();
+        let command_rx = Arc::clone(&command_rx);
+        let command_tx = tx.clone();
+        let command_worker = tokio::spawn(async move {
+            loop {
+                let command = {
+                    let mut receiver = command_rx.lock().await;
+                    receiver.next().await
+                };
+
+                match command {
+                    Some(BackendCommand::RequestPairCode { phone_number }) => {
+                        let result = client
+                            .pair_with_code(PairCodeOptions {
+                                phone_number,
+                                ..Default::default()
+                            })
+                            .await;
+
+                        let event = match result {
+                            Ok(code) => BackendEvent::CodeReceived(code),
+                            Err(error) => BackendEvent::PairCodeFailed(error.to_string()),
+                        };
+                        let _ = command_tx.unbounded_send(event);
+                    }
+                    None => break,
+                }
+            }
+        });
+
         let reason = bot.run().await;
+        command_worker.abort();
+        let _ = command_worker.await;
 
         println!("WhatsApp session ended: {reason:?}");
+
+        // ShutdownRequested is terminal (for example, logout or an explicit
+        // client shutdown). Rebuilding the bot here creates an endless restart
+        // loop and repeatedly emits fresh QR events.
+        if matches!(reason, RunCompletionReason::ShutdownRequested) {
+            return Ok(());
+        }
 
         if logged_out.load(Ordering::SeqCst) {
             println!("Resetting old WhatsApp session...");
