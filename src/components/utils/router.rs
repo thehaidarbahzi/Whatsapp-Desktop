@@ -12,6 +12,7 @@ use crate::{
         code::CodePage,
         phone::{PhonePage, PhonePageMessage},
         qr::QrPage,
+        startup::{StartupPage, StartupPageMessage},
     },
     whatsapp::runtime::{BackendCommand, BackendEvent, run_whatsapp_backend},
 };
@@ -23,6 +24,7 @@ pub enum Message {
     ShowQrPage,
     Logout,
     BackendCommandSender(mpsc::UnboundedSender<BackendCommand>),
+    Startup(StartupPageMessage),
     PhonePage(PhonePageMessage),
     Backend(BackendEvent),
 }
@@ -51,6 +53,7 @@ pub struct Pages {
     code_page: CodePage,
     phone_page: PhonePage,
     chat_page: ChatPage,
+    startup_page: StartupPage,
 }
 
 #[derive(Default)]
@@ -61,6 +64,7 @@ pub struct SharedStates {
 impl Router {
     pub fn update(&mut self, message: Message) {
         match message {
+            Message::Startup(message) => self.pages.startup_page.update(message),
             Message::ShowCodePage => self.pages.page = Page::Code,
             Message::ShowPhonePage => self.pages.page = Page::Phone,
             Message::ShowQrPage => self.pages.page = Page::Qr,
@@ -132,7 +136,7 @@ impl Router {
 
     pub fn view(&self) -> iced::Element<'_, Message> {
         match self.pages.page {
-            Page::Starting => iced::widget::text("Starting WhatsApp...").size(24).into(),
+            Page::Starting => self.pages.startup_page.view().map(Message::Startup),
             Page::Qr => self.pages.qr_page.view(),
             Page::Code => self.pages.code_page.view(&self.shared.phone_number_auth),
             Page::Phone => self.pages.phone_page.view(),
@@ -141,7 +145,13 @@ impl Router {
     }
 
     pub fn subscription(&self) -> Subscription<Message> {
-        Subscription::run_with_id("whatsapp-backend", backend_listener())
+        Subscription::batch([
+            Subscription::run_with_id("whatsapp-backend", backend_listener()),
+            self.pages
+                .startup_page
+                .subscription()
+                .map(Message::Startup),
+        ])
     }
 }
 
