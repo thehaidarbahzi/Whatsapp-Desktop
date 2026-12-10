@@ -21,6 +21,7 @@ pub enum Message {
     ShowCodePage,
     ShowPhonePage,
     ShowQrPage,
+    Logout,
     BackendCommandSender(mpsc::UnboundedSender<BackendCommand>),
     PhonePage(PhonePageMessage),
     Backend(BackendEvent),
@@ -83,9 +84,7 @@ impl Router {
                 self.pages.code_page.update(event.clone());
                 if matches!(
                     event,
-                    BackendEvent::QrReceived(_)
-                        | BackendEvent::Connected
-                        | BackendEvent::LoggedOut
+                    BackendEvent::QrReceived(_) | BackendEvent::Connected | BackendEvent::LoggedOut
                 ) {
                     self.pages.qr_page.update(event);
                 }
@@ -104,9 +103,9 @@ impl Router {
                                 })
                                 .is_err()
                             {
-                                self.pages.code_page.set_error(
-                                    "WhatsApp backend is not available.".to_string(),
-                                );
+                                self.pages
+                                    .code_page
+                                    .set_error("WhatsApp backend is not available.".to_string());
                             }
                         }
                         None => self.pages.code_page.set_error(
@@ -115,6 +114,19 @@ impl Router {
                     }
                 }
             }
+            Message::Logout => match &self.backend_command_tx {
+                Some(sender) => {
+                    if sender.unbounded_send(BackendCommand::Logout).is_err() {
+                        eprintln!(
+                            "Could not send logout request: WhatsApp backend is unavailable."
+                        );
+                    }
+                    self.pages.page = Page::Qr
+                }
+                None => {
+                    eprintln!("Could not send logout request: WhatsApp backend is still starting.")
+                }
+            },
         }
     }
 

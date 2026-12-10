@@ -1,6 +1,5 @@
 use std::{
     error::Error,
-    fs,
     io::Cursor,
     sync::{
         Arc,
@@ -13,7 +12,10 @@ use iced::futures::{StreamExt, channel::mpsc};
 use tokio::time::sleep;
 use whatsapp_rust::{pair_code::PairCodeOptions, prelude::*};
 
-use crate::components::utils::{assets::load_asset, notification::new_message};
+use crate::{
+    components::utils::{assets::load_asset, notification::new_message},
+    whatsapp::components::session_delete::delete_session,
+};
 
 #[derive(Debug, Clone)]
 pub enum BackendEvent {
@@ -27,6 +29,7 @@ pub enum BackendEvent {
 #[derive(Debug, Clone)]
 pub enum BackendCommand {
     RequestPairCode { phone_number: String },
+    Logout,
 }
 
 pub async fn run_whatsapp_backend(
@@ -211,6 +214,13 @@ pub async fn run_whatsapp_backend(
                         };
                         let _ = command_tx.unbounded_send(event);
                     }
+                    Some(BackendCommand::Logout) => {
+                        // logout emits the LoggedOut callback and shuts down this
+                        // client. The outer loop then removes the old session and
+                        // builds a fresh client for pairing again.
+                        let report = client.logout().await;
+                        println!("WhatsApp logout finished: {report:?}");
+                    }
                     None => break,
                 }
             }
@@ -222,27 +232,23 @@ pub async fn run_whatsapp_backend(
 
         println!("WhatsApp session ended: {reason:?}");
 
-        // ShutdownRequested is terminal (for example, logout or an explicit
-        // client shutdown). Rebuilding the bot here creates an endless restart
-        // loop and repeatedly emits fresh QR events.
-        if matches!(reason, RunCompletionReason::ShutdownRequested) {
-            return Ok(());
-        }
-
         if logged_out.load(Ordering::SeqCst) {
             println!("Resetting old WhatsApp session...");
 
-            for suffix in ["", "-wal", "-shm"] {
-                let path = format!("{db_path}{suffix}");
-
-                match fs::remove_file(&path) {
-                    Ok(()) => println!("Removed {path}"),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
-                }
+            if let Err(error) = delete_session() {
+                eprintln!("Failed to delete WhatsApp session files: {error}");
+                return Err(error.into());
             }
 
             println!("Session reset. Starting fresh pairing...");
+            sleep(Duration::from_secs(2)).await;
+            continue;
+        }
+
+        // A shutdown without a logout is terminal. Rebuilding the bot for it
+        // would create an endless restart loop and repeatedly emit fresh QR events.
+        if matches!(reason, RunCompletionReason::ShutdownRequested) {
+            return Ok(());
         }
 
         sleep(Duration::from_secs(2)).await;
